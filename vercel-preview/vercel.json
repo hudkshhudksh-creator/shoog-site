@@ -1,0 +1,14 @@
+{
+  "framework": null,
+  "outputDirectory": "public",
+  "rewrites": [
+    {
+      "source": "/library",
+      "destination": "/library.html"
+    },
+    {
+      "source": "/api/library/books",
+      "destination": "/api/library/books.json"
+    }
+  ]
+}

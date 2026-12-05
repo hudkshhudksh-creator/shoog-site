@@ -1,0 +1,8 @@
+<!doctype html><html lang="mn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Админ нэвтрэх</title><link rel="stylesheet" href="/libadmin.css"><script src="/libaccess.js" defer></script></head><body>
+<header><div class="wrap top"><strong>ЗХ 120 · Номын сан</strong><a href="/library.html">Уншигчийн хуудас</a></div></header>
+<main class="wrap auth"><p class="eyebrow">НОМЫН САНГИЙН УДИРДЛАГА</p><h1>Админ нэвтрэх</h1><p class="intro">Хадгалсан админы түлхүүрээ оруулна уу. Нэвтрэх эрх 30 минутын дараа автоматаар дуусна.</p>
+<form id="login-form" method="post" action="/api/libadmin/login"><div class="fields">
+  <noscript>Нэвтрэхийн тулд JavaScript асаана уу.</noscript>
+  <label for="admin-key">Нэвтрэх түлхүүр<input id="admin-key" name="key" type="password" required maxlength="128" autocomplete="current-password" autocapitalize="off" spellcheck="false"></label>
+  <div class="actions"><button type="submit">Нэвтрэх</button><span id="auth-status" role="status"></span></div>
+</div></form></main></body></html>

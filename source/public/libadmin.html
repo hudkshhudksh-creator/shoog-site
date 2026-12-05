@@ -1,0 +1,41 @@
+<!doctype html><html lang="mn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Номын сангийн удирдлага</title><link rel="stylesheet" href="/libadmin.css?v=24"><script type="module" src="/libadmin.js?v=24"></script></head><body>
+<header><div class="wrap top"><strong>ЗХ 120 · Номын сан</strong><nav class="admin-nav"><a href="/library.html">Уншигчийн хуудас</a><button class="quiet" type="button" id="admin-logout">Админаас гарах</button></nav></div></header>
+<main class="wrap dashboard"><div class="page-intro"><div><p class="eyebrow">НОМЫН САНГИЙН УДИРДЛАГА</p><h1>PDF номын сан</h1><p class="intro">Номын мэдээллийг засах, PDF солих, устгасан номыг сэргээх.</p></div><button id="new-book" type="button">+ PDF ном нэмэх</button></div>
+<div class="summary" aria-label="Номын сангийн үзүүлэлт"><div><span>Нийт PDF</span><strong id="total-stat">…</strong></div><div><span>Нийтлэгдсэн</span><strong id="active-stat">…</strong></div><div><span>Хогийн саванд</span><strong id="trash-stat">…</strong></div></div>
+<section class="book-panel" aria-labelledby="books-title"><div class="panel-heading"><h2 id="books-title">Бүх PDF ном</h2><p id="book-status" role="status"></p><a id="dashboard-sign-in" href="/libadmin" hidden>Админ хэсэгт дахин нэвтрэх</a></div>
+<div class="filters"><label>Ном хайх<input id="search-books" type="search" placeholder="Нэр, төрөл, эх сурвалжаар"></label><label>Төлөв<select id="book-filter"><option value="active">Нийтлэгдсэн</option><option value="all">Бүгд</option><option value="trash">Хогийн сав</option></select></label></div>
+<p id="books-count" class="muted" aria-live="polite">Номуудыг ачаалж байна…</p>
+<ul id="books-list" class="book-list"></ul>
+</section>
+<details class="category-panel" id="category-panel"><summary>Номын төрөл удирдах</summary>
+  <p>Төрөл хасахад номууд устахгүй. Уншигчийн хуудсанд «Ангилаагүй» гэж харагдана.</p>
+  <form id="category-form"><div class="category-add">
+    <label for="new-type">Шинэ төрлийн нэр<input type="text" id="new-type" name="name" required maxlength="60" placeholder="Жишээ: Түүх"></label>
+    <button type="submit">Төрөл нэмэх</button>
+  </div></form>
+  <p id="category-status" role="status"></p>
+  <ul id="category-list" aria-label="Одоо байгаа төрлүүд"></ul>
+</details>
+</main>
+<dialog id="book-editor" aria-labelledby="editor-title"><div class="editor-head"><div><p class="eyebrow">PDF НОМ</p><h2 id="editor-title">Шинэ ном нэмэх</h2></div><button id="editor-close" class="quiet" type="button">Хаах</button></div>
+<form id="upload-form" method="post" enctype="multipart/form-data" action="/api/library/books">
+<div class="fields">
+  <input type="hidden" name="revision">
+  <label>Номын нэр <span>*</span><input name="title" required maxlength="150" placeholder="Номын нүүрэн дээрх нэр"></label>
+  <div class="columns">
+    <label>Төрөл <span>*</span><select name="category" required><option value="">Төрөл сонгох</option></select></label>
+    <label>Зохиогч / Эх сурвалж<input name="source" maxlength="120" placeholder="Зохиогч эсвэл байгууллага"></label>
+  </div>
+  <label>Товч тайлбар<textarea name="description" maxlength="230" rows="2"></textarea></label>
+  <div id="editor-help" class="editor-help" hidden>
+    <p id="editor-type-status" role="status"></p>
+    <button id="retry-types" class="quiet" type="button" hidden>Дахин ачаалах</button>
+    <button id="go-types" class="quiet" type="button" hidden>Төрөл удирдах</button>
+    <a id="editor-sign-in" href="/libadmin" hidden>Админ хэсэгт дахин нэвтрэх</a>
+  </div>
+  <p id="current-file" class="muted" hidden></p>
+  <label class="drop" id="file-drop" for="pdf"><input id="pdf" name="pdf" type="file" accept=".pdf,application/pdf"><span class="drop-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><strong id="file-prompt">PDF файл сонгох эсвэл энд чирж оруулах</strong><small id="file-info">Нэг PDF файл · 40 МБ хүртэл</small></label>
+  <label class="consent" id="permission-label"><input type="checkbox" value="yes" name="permission"> Энэ PDF-ийг уншигчдад түгээх эрхтэй, нийтлэхийг зөвшөөрч байна.</label>
+  <div class="actions"><button id="publish" type="submit">Ном нийтлэх</button><span id="upload-status" role="status"></span></div>
+</div></form></dialog>
+</body></html>

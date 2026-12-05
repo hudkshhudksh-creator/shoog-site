@@ -1,0 +1,145 @@
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
+import {DatabaseSync} from 'node:sqlite';
+
+const sqlite=new DatabaseSync(':memory:');
+sqlite.exec(await readFile('drizzle/0000_library_admin.sql','utf8'));
+sqlite.exec(await readFile('drizzle/0001_book_management.sql','utf8'));
+const DB={prepare(sql){return{bind(...values){
+ const stmt=sqlite.prepare(sql);
+ return {first:async()=>stmt.get(...values)??null,all:async()=>({results:stmt.all(...values)}),run:async()=>stmt.run(...values)};
+}};}};
+const localOwner='library-test@example.test';
+const hash=createHash('sha256').update(localOwner).digest('hex');
+const bundle=(await readFile('dist/server/index.js','utf8')).replace(/const OWNER_EMAIL_DIGEST='[0-9a-f]{64}'/,"const OWNER_EMAIL_DIGEST='"+hash+"'");
+const {default:worker}=await import('data:text/javascript;base64,'+Buffer.from(bundle).toString('base64'));
+const map=new Map();
+const BUCKET={
+ async list({prefix,include}){assert.deepEqual(include,['customMetadata']);return {objects:[...map.values()].filter(o=>o.key.startsWith(prefix)),truncated:false};},
+ async put(key,body,{customMetadata}){const obj={key,body,size:body instanceof Blob?body.size:body.byteLength,customMetadata,uploaded:new Date('2026-12-05')};map.set(key,obj);return obj;},
+ async delete(key){map.delete(key);},async get(key){return map.get(key);},async head(key){return map.get(key);}
+};
+const origin='https://shoog-120-cinematic.hudkshhudksh.chatgpt.site';
+const api='/api/library/books';
+const auth={'oai-authenticated-user-id':'mock-id','oai-authenticated-user-email':localOwner};
+const reader={...auth,'oai-authenticated-user-email':'reader@example.test'};
+const alternate={...auth,'oai-authenticated-user-id':'changed-id'};
+const req=(path,options)=>worker.fetch(new Request(origin+path,options),{DB,BUCKET});
+const post=(endpoint,headers,object)=>req('/api/libadmin/'+endpoint,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json',...headers},body:JSON.stringify(object)});
+const page=await req('/library.html');assert.equal(page.status,200);const pageHtml=await page.text();
+assert.match(pageHtml,/>Төрөл</);assert.doesNotMatch(pageHtml,/Каталог|id="categories"|id="saved-count"/);
+assert.match(await (await req('/')).text(),/<html/);
+assert.match(await (await req('/libadmin')).text(),/signin-with-chatgpt/);
+assert.equal((await req('/libadmin.html',{headers:reader})).status,403);
+assert.equal((await req('/libsetup.html')).status,404);
+const setupPage=await req('/libadmin',{headers:auth});
+assert.match(await setupPage.text(),/Админы түлхүүр үүсгэх/);
+assert.match(setupPage.headers.get('content-security-policy'),/frame-ancestors 'none'/);
+assert.equal((await post('setup',{},{})).status,401);
+assert.equal((await post('setup',reader,{})).status,403);
+assert.equal((await post('setup',{...auth,Origin:'https://other.example'},{})).status,403);
+const setup=await post('setup',auth,{});assert.equal(setup.status,201);
+const {key}=await setup.json();assert.match(key,/^[A-Za-z0-9_-]{43}$/);assert.match(setup.headers.get('cache-control'),/no-store/);
+const initial=sqlite.prepare('SELECT key_hash FROM library_admin').get();
+assert.notEqual(initial.key_hash,key);assert.equal(initial.key_hash,createHash('sha256').update(key).digest('hex'));
+assert.equal((await post('setup',auth,{})).status,409);
+assert.match(await (await req('/libadmin',{headers:auth})).text(),/Хадгалсан админы түлхүүрээ/);
+assert.equal((await post('login',alternate,{key})).status,403);
+for(let i=0;i<5;i++)assert.equal((await post('login',auth,{key:'wrong key'})).status,401);
+assert.equal((await post('login',auth,{key})).status,429);
+sqlite.exec('UPDATE library_admin SET window_until=0');
+const login=await post('login',auth,{key});assert.equal(login.status,200);
+const fullCookie=login.headers.get('set-cookie');
+assert.match(fullCookie,/^__Host-libadmin=.+; Max-Age=1800; Path=\/; Secure; HttpOnly; SameSite=Strict$/);
+const Cookie=fullCookie.split(';')[0],owner={...auth,Cookie};
+assert.match(await (await req('/libadmin',{headers:owner})).text(),/Бүх PDF ном/);
+assert.equal((await req('/api/libadmin/categories',{headers:auth})).status,401);
+assert.equal((await req('/api/libadmin/categories',{headers:{...reader,Cookie}})).status,403);
+assert.equal((await req('/api/libadmin/categories',{headers:{...alternate,Cookie}})).status,401);
+assert.equal((await post('categories',auth,{action:'add',name:'Гарын авлага'})).status,401);
+assert.equal((await post('categories',owner,{action:'add',name:'Гарын авлага'})).status,200);
+assert.equal((await post('categories',owner,{action:'add',name:'ГАРЫН АВЛАГА'})).status,409);
+assert.equal((await post('categories',owner,{action:'add',name:'Ангилаагүй'})).status,400);
+assert.equal((await post('categories',{...owner,Origin:'https://other.example'},{action:'remove',name:'Гарын авлага'})).status,403);
+const types=await (await req(api)).json();assert.ok(types.categories.includes('Гарын авлага'));
+function form(bytes='%PDF-1.7\n%%EOF\n'){
+ const f=new FormData();f.set('title','Туршилтын ном');f.set('category','Гарын авлага');f.set('source','Эх сурвалж');f.set('description','Товч тайлбар');f.set('permission','yes');f.set('pdf',new File([bytes],'sample.pdf',{type:'application/pdf'}));return f;
+}
+assert.equal((await req(api,{method:'POST',headers:{Origin:origin},body:form()})).status,401);
+assert.equal((await req(api,{method:'POST',headers:{Origin:origin,...auth},body:form()})).status,401);
+assert.equal((await req(api,{method:'POST',headers:{Origin:origin,...reader,Cookie},body:form()})).status,403);
+assert.equal((await req(api,{method:'POST',headers:{Origin:'https://other.example',...owner},body:form()})).status,403);
+assert.equal((await req(api,{method:'POST',headers:{Origin:origin,...owner},body:form('not the PDF file')})).status,415);
+const created=await req(api,{method:'POST',headers:{Origin:origin,...owner},body:form()});
+assert.equal(created.status,201);const {book}=await created.json();
+assert.equal(book.category,'Гарын авлага');assert.equal(map.size,1);
+const anonList=await (await req(api)).json();assert.equal(anonList.books[0].title,'Туршилтын ном');
+assert.equal((await post('categories',owner,{action:'remove',name:'Гарын авлага'})).status,200);
+const afterRemoval=await (await req(api)).json();
+assert.ok(!afterRemoval.categories.includes('Гарын авлага'));assert.equal(afterRemoval.books[0].category,'Ангилаагүй');assert.equal(map.size,1);
+assert.equal((await req(api,{method:'POST',headers:{Origin:origin,...owner},body:form()})).status,409);
+const pdf='/library-files/'+book.id+'.pdf';
+const read=await req(pdf);assert.equal(read.headers.get('content-type'),'application/pdf');assert.equal(await read.text(),'%PDF-1.7\n%%EOF\n');
+assert.equal((await req(pdf,{method:'HEAD'})).headers.get('content-length'),'15');
+assert.equal((await post('categories',owner,{action:'add',name:'Гарын авлага'})).status,200);
+assert.equal((await (await req(api)).json()).books[0].category,'Гарын авлага');
+const listAPI='/api/libadmin/books';
+assert.equal((await req(listAPI)).status,401);
+assert.equal((await req(listAPI,{headers:auth})).status,401);
+assert.equal((await req(listAPI,{headers:{...reader,Cookie}})).status,403);
+let listing=await (await req(listAPI,{headers:owner})).json();
+assert.equal(listing.books[0].revision,0);
+const actionURL=name=>listAPI+'/'+book.id+'/'+name;
+function editForm(revision,title,category='Гарын авлага',replacement=null){
+ const f=new FormData();
+ f.set('revision',String(revision));f.set('title',title);f.set('category',category);f.set('source','Шинэ эх сурвалж');f.set('description','Өөрчилсөн тайлбар');
+ if(replacement!==null){f.set('permission','yes');f.set('pdf',new File([replacement],'new.pdf',{type:'application/pdf'}));}
+ else f.set('pdf',new File([],'',{type:'application/octet-stream'}));
+ return f;
+}
+const safeReq=(url,headers,body)=>req(url,{method:'POST',headers:{Origin:origin,...headers},body});
+assert.equal((await safeReq(actionURL('edit'),auth,editForm(0,'Буруу өөрчлөлт'))).status,401);
+assert.equal((await safeReq(actionURL('edit'),{...owner,Origin:'https://other.example'},editForm(0,'Буруу өөрчлөлт'))).status,403);
+let modified=await safeReq(actionURL('edit'),owner,editForm(0,'Шинэ нэр'));
+assert.equal(modified.status,200);assert.equal((await modified.json()).book.revision,1);
+assert.equal(map.size,1);assert.equal((await (await req(api)).json()).books[0].title,'Шинэ нэр');
+assert.equal(await (await req(pdf)).text(),'%PDF-1.7\n%%EOF\n');
+assert.equal((await safeReq(actionURL('edit'),owner,editForm(0,'Хоцорсон өөрчлөлт'))).status,409);
+assert.equal((await safeReq(actionURL('edit'),owner,editForm(1,'Шинэ нэр','Гарын авлага','invalid file'))).status,415);
+const replacement='%PDF-1.6\n%different document\n%%EOF\n';
+modified=await safeReq(actionURL('edit'),owner,editForm(1,'Шинэ нэр','Гарын авлага',replacement));
+assert.equal(modified.status,200);assert.equal((await modified.json()).book.size,replacement.length);
+const currentPDF=await req(pdf);assert.equal(await currentPDF.text(),replacement);assert.match(currentPDF.headers.get('cache-control'),/no-store/);
+assert.equal((await (await req(api)).json()).books.length,1);
+const setTrash=(action,headers,revision)=>safeReq(actionURL(action),{'Content-Type':'application/json',...headers},JSON.stringify({revision}));
+assert.equal((await setTrash('trash',owner,1)).status,409);
+assert.equal((await setTrash('trash',owner,2)).status,200);
+assert.equal((await req(pdf)).status,404);assert.equal((await req(pdf,{method:'HEAD'})).status,404);
+assert.equal((await (await req(api)).json()).books.length,0);
+listing=await (await req(listAPI,{headers:owner})).json();assert.ok(listing.books[0].deletedAt);assert.equal(listing.books[0].revision,3);
+assert.equal((await safeReq(actionURL('edit'),owner,editForm(3,'Устгасан ном'))).status,409);
+assert.equal((await setTrash('restore',owner,3)).status,200);
+assert.equal(await (await req(pdf)).text(),replacement);assert.equal((await (await req(api)).json()).books[0].title,'Шинэ нэр');
+const maxPDF=40*1024*1024;
+const filler=new Uint8Array(maxPDF);
+const pdfHead=new TextEncoder().encode('%PDF-1.7\n'),pdfEnd=new TextEncoder().encode('\n%%EOF\n');
+function limitFile(size){
+ return new File([pdfHead,filler.subarray(0,size-pdfHead.length-pdfEnd.length),pdfEnd],'limit.pdf',{type:'application/pdf'});
+}
+const large=form();large.set('title','Том PDF');large.set('pdf',limitFile(maxPDF));
+const largeResult=await safeReq(api,owner,large);
+assert.equal(largeResult.status,201);assert.equal((await largeResult.json()).book.size,maxPDF);
+large.set('pdf',limitFile(maxPDF+1));
+assert.equal((await safeReq(api,owner,large)).status,413);
+const largeEdit=editForm(4,'Шинэ нэр');largeEdit.set('permission','yes');largeEdit.set('pdf',limitFile(maxPDF+1));
+assert.equal((await safeReq(actionURL('edit'),owner,largeEdit)).status,413);
+largeEdit.set('pdf',limitFile(maxPDF));
+const largerReplacement=await safeReq(actionURL('edit'),owner,largeEdit);
+assert.equal(largerReplacement.status,200);assert.equal((await largerReplacement.json()).book.size,maxPDF);
+assert.equal((await post('logout',owner,{})).status,200);
+assert.equal((await req('/api/libadmin/categories',{headers:owner})).status,401);
+const next=await post('login',auth,{key});assert.equal(next.status,200);
+sqlite.exec('UPDATE library_admin SET session_until=0');
+assert.equal((await req('/api/libadmin/categories',{headers:{...auth,Cookie:next.headers.get('set-cookie').split(';')[0]}})).status,401);
+console.log('Verified: distinct owner sign-in, first-time key, private hash, rate limit, cookie, logout/expiration, protected category changes, metadata-only edit, replacement PDF, conflict handling, trash/restore, reader listing, and the 40 MiB add/replace boundary.');
